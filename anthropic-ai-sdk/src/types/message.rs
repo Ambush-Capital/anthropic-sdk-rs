@@ -215,6 +215,8 @@ pub enum ContentBlock {
     ToolResult {
         tool_use_id: String,
         content: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        is_error: Option<bool>,
     },
     /// Thinking content
     #[serde(rename = "thinking")]
@@ -246,6 +248,30 @@ pub struct Tool {
     pub description: Option<String>,
     /// JSON schema for tool input
     pub input_schema: serde_json::Value,
+    /// Whether tool input must strictly match the input schema
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict: Option<bool>,
+}
+
+impl Tool {
+    pub fn new(name: impl Into<String>, input_schema: serde_json::Value) -> Self {
+        Self {
+            name: name.into(),
+            description: None,
+            input_schema,
+            strict: None,
+        }
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    pub fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = Some(strict);
+        self
+    }
 }
 
 /// Tool choice configuration
@@ -618,5 +644,64 @@ mod tests {
         .unwrap_err();
 
         assert!(error.to_string().contains("budget_tokens"));
+    }
+
+    #[test]
+    fn tool_serializes_strict_when_enabled() {
+        let tool = Tool::new(
+            "get_weather",
+            json!({
+                "type": "object",
+                "properties": {
+                    "location": {
+                        "type": "string"
+                    }
+                },
+                "required": ["location"]
+            }),
+        )
+        .with_description("Get the weather for a location")
+        .with_strict(true);
+
+        let value = serde_json::to_value(&tool).unwrap();
+
+        assert_eq!(
+            value,
+            json!({
+                "name": "get_weather",
+                "description": "Get the weather for a location",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "location": {
+                            "type": "string"
+                        }
+                    },
+                    "required": ["location"]
+                },
+                "strict": true
+            })
+        );
+    }
+
+    #[test]
+    fn tool_result_serializes_is_error_when_enabled() {
+        let block = ContentBlock::ToolResult {
+            tool_use_id: "toolu_01".to_string(),
+            content: "Tool execution failed".to_string(),
+            is_error: Some(true),
+        };
+
+        let value = serde_json::to_value(&block).unwrap();
+
+        assert_eq!(
+            value,
+            json!({
+                "type": "tool_result",
+                "tool_use_id": "toolu_01",
+                "content": "Tool execution failed",
+                "is_error": true
+            })
+        );
     }
 }
